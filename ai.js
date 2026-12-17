@@ -95,8 +95,9 @@
       const match = square.match(/^square-([1-8])([1-8])$/);
       if (!match) continue;
 
-      const file = Number(match[1]);
-      const rank = Number(match[2]);
+      // Chess.com square-XY: X = rank, Y = file.
+      const rank = Number(match[1]);
+      const file = Number(match[2]);
 
       position[`${file}${rank}`] = piece;
     }
@@ -169,18 +170,37 @@
 
     const placement = toFen(position);
 
-    // Status giliran dan rokade tidak tersedia dari pembacaan bidak saja.
-    // Gunakan default sementara dan beri peringatan.
-    fen = placement + " w - - 0 1";
+    // Ambil dan validasi FEN lengkap dari Chess.com.
+    let liveFen = "";
+    try {
+      liveFen = window.game?.getFEN?.() || "";
+    } catch (e) {}
+
+    const fields = typeof liveFen === "string"
+      ? liveFen.trim().split(/\s+/)
+      : [];
+
+    const fullFenValid =
+      fields.length === 6 &&
+      /^[wb]$/.test(fields[1]) &&
+      /^(?:-|K?Q?k?q?)$/.test(fields[2]) &&
+      /^(?:-|[a-h][36])$/.test(fields[3]) &&
+      /^([1-8prnbqkPRNBQK]+\/){7}[1-8prnbqkPRNBQK]+$/.test(fields[0]) &&
+      /^\d+$/.test(fields[4]) &&
+      /^\d+$/.test(fields[5]);
+
+    if (fullFenValid) {
+      fen = fields.join(" ");
+    } else {
+      fen = placement + " w - - 0 1";
+    }
 
     $("status").textContent = `Papan terdeteksi: ${count} bidak.`;
     $("output").textContent =
-      "FEN sementara:\n" + fen +
-      "\n\nPERINGATAN:\n" +
-      "Giliran sementara putih (w).\n" +
-      "Hak rokade belum diketahui.\n" +
-      "En passant belum diketahui.\n" +
-      "Hasil evaluasi mungkin tidak sesuai posisi permainan.";
+      "FEN posisi:\n" + fen +
+      (fullFenValid
+        ? "\n\nFEN lengkap berhasil dibaca dari Chess.com."
+        : "\n\nPERINGATAN: FEN asli tidak tersedia atau tidak cocok dengan papan. FEN sementara digunakan.");
   }
 
   async function analyze() {
