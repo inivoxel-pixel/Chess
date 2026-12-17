@@ -180,7 +180,7 @@
 
     try {
       const url =
-        "https://lichess.org/api/cloud-eval?fen=" +
+        "http://127.0.0.1:8787/api/cloud-eval?fen=" +
         encodeURIComponent(fen) +
         "&multiPv=3";
 
