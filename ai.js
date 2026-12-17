@@ -1,289 +1,165 @@
-
 (() => {
-  const ID = "chess-mate-v2";
+  const ID = "chess-mate-v3";
   document.getElementById(ID)?.remove();
 
-  const root = document.createElement("div");
+  const root = document.createElement("section");
   root.id = ID;
+  root.style.cssText = "position:fixed;top:70px;right:8px;width:min(360px,calc(100vw - 16px));max-height:82vh;overflow:auto;padding:14px;background:#10151c;color:#eafff2;border:1px solid #16d982;border-radius:14px;z-index:2147483647;font:13px Arial,sans-serif;box-shadow:0 8px 32px #000c";
 
-  Object.assign(root.style, {
-    position: "fixed",
-    top: "80px",
-    right: "10px",
-    width: "min(340px, calc(100vw - 20px))",
-    padding: "14px",
-    background: "#10151c",
-    color: "#eafff2",
-    border: "1px solid #16d982",
-    borderRadius: "14px",
-    zIndex: "2147483647",
-    font: "13px Arial",
-    boxShadow: "0 5px 30px #000b"
-  });
+  root.innerHTML =
+    '<header style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b style="color:#20ed9b;font-size:17px">♟ CHESS MATE V3</b><button id="close" class="cm-btn">✕</button></header>' +
+    '<p style="color:#9bb4a5;margin:9px 0">Puzzle & game-review analyzer · FEN / PGN</p>' +
+    '<div style="display:flex;gap:6px;margin-bottom:8px"><button id="fenTab" class="cm-tab active">FEN</button><button id="pgnTab" class="cm-tab">PGN</button></div>' +
+    '<textarea id="source" spellcheck="false" style="box-sizing:border-box;width:100%;height:105px;padding:10px;background:#080d13;color:#eafff2;border:1px solid #29483b;border-radius:9px;resize:vertical" placeholder="Paste FEN position here..."></textarea>' +
+    '<div style="display:flex;gap:7px;margin-top:8px"><button id="load" class="cm-primary" style="flex:1">LOAD POSITION</button><button id="analyze" class="cm-secondary" style="flex:1">ANALYZE</button></div>' +
+    '<div id="status" style="margin:10px 0;color:#20ed9b">Loading chess rules...</div>' +
+    '<div id="meta" style="color:#9bb4a5;margin-bottom:8px"></div>' +
+    '<div id="board" style="display:grid;grid-template-columns:repeat(8,1fr);border:2px solid #334b3d;border-radius:5px;overflow:hidden"></div>' +
+    '<div style="display:flex;gap:7px;margin-top:8px"><button id="copy" class="cm-secondary" style="flex:1">COPY FEN</button><button id="start" class="cm-secondary" style="flex:1">START POSITION</button></div>' +
+    '<div id="result" style="margin-top:10px;line-height:1.6;overflow-wrap:anywhere"></div>' +
+    '<small style="display:block;color:#718c7d;margin-top:12px">For puzzles, study positions and completed-game review. No live-game automation.</small>';
 
-  root.innerHTML = `
-    <div id="head" style="display:flex;justify-content:space-between">
-      <b style="color:#20ed9b;font-size:17px">♟ CHESS MATE V2</b>
-      <button id="close">✕</button>
-    </div>
-
-    <div style="margin:12px 0;color:#9bb4a5">
-      AUTO POSITION DETECTOR
-    </div>
-
-    <div id="side" style="padding:10px;background:#1b2923;border-radius:8px">
-      Side: Detecting...
-    </div>
-
-    <div id="board" style="margin-top:8px">
-      Board: Not detected
-    </div>
-
-    <button id="detect" style="
-      width:100%;padding:12px;margin-top:12px;
-      background:#16c784;border:0;border-radius:8px;
-      font-weight:bold;color:#06150e">
-      DETECT POSITION
-    </button>
-
-    <button id="analyze" style="
-      width:100%;padding:12px;margin-top:8px;
-      background:#243b30;border:1px solid #16c784;
-      border-radius:8px;color:white">
-      ANALYZE POSITION
-    </button>
-
-    <div id="status" style="margin-top:12px;color:#20ed9b">
-      Ready
-    </div>
-
-    <div id="result" style="
-      margin-top:10px;overflow-wrap:anywhere;line-height:1.8">
-    </div>
-
-    <div style="font-size:10px;color:#718c7d;margin-top:12px">
-      Practice analyzer · Stockfish cloud evaluation
-    </div>
-  `;
-
+  const style = document.createElement("style");
+  style.textContent = "#" + ID + " button{cursor:pointer;border:0;border-radius:8px;padding:10px;font-weight:700}#" + ID + " .cm-btn{background:#38434b;color:white}#" + ID + " .cm-tab{flex:1;background:#202b32;color:#c9d8d0}#" + ID + " .cm-tab.active{background:#14583d;color:#fff;border:1px solid #16c784}#" + ID + " .cm-primary{background:#16c784;color:#06150e}#" + ID + " .cm-secondary{background:#243b30;color:#fff;border:1px solid #16c784}#" + ID + " button:disabled{opacity:.5;cursor:wait}";
+  document.head.appendChild(style);
   document.body.appendChild(root);
 
   const $ = id => root.querySelector("#" + id);
-  let currentFen = null;
+  const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const glyph = {wK:"♔",wQ:"♕",wR:"♖",wB:"♗",wN:"♘",wP:"♙",bK:"♚",bQ:"♛",bR:"♜",bB:"♝",bN:"♞",bP:"♟"};
+  let ChessCtor = null, game = null, mode = "fen", currentFen = START_FEN;
 
-  $("close").onclick = () => root.remove();
+  function status(message, bad=false) {
+    $("status").textContent = message;
+    $("status").style.color = bad ? "#ff9b9b" : "#20ed9b";
+  }
 
-  function detectBoard() {
-    const board = document.querySelector(
-      "wc-chess-board, chess-board, .board"
-    );
-
-    if (!board) {
-      throw Error("Chess board element not found.");
-    }
-
-    const nodes = board.querySelectorAll(
-      '[data-piece][data-square]'
-    );
-
-    if (nodes.length >= 2) {
-      const pieces = [];
-
-      nodes.forEach(node => {
-        const square = node.dataset.square;
-        const piece = node.dataset.piece;
-
-        if (/^[a-h][1-8]$/.test(square) &&
-            /^(w|b)(P|N|B|R|Q|K)$/.test(piece)) {
-          pieces.push({ square, piece });
-        }
-      });
-
-      if (pieces.length >= 2) {
-        return { board, pieces, method: "data attributes" };
-      }
-    }
-
-    // Alternative: inspect common chess piece class names.
-    const alternatives = board.querySelectorAll(
-      '[class*="piece"]'
-    );
-
-    const pieces = [];
-
-    alternatives.forEach(node => {
-      const classes = [...node.classList].join(" ");
-
-      const pieceMatch = classes.match(
-        /(?:^|\s)(wP|wN|wB|wR|wQ|wK|bP|bN|bB|bR|bQ|bK)(?:\s|$)/
-      );
-
-      const squareMatch = classes.match(
-        /square-([1-8])([1-8])(?:\s|$)/
-      );
-
-      if (pieceMatch && squareMatch) {
-        pieces.push({
-          piece: pieceMatch[1],
-          rawSquare: squareMatch[1] + squareMatch[2]
-        });
-      }
+  function loadChessLibrary() {
+    if (window.Chess) { ChessCtor = window.Chess; return Promise.resolve(); }
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js";
+      script.onload = () => {
+        if (window.Chess) { ChessCtor = window.Chess; resolve(); }
+        else reject(new Error("Chess rules library did not initialize."));
+      };
+      script.onerror = () => reject(new Error("Could not load chess.js. Check your connection."));
+      document.head.appendChild(script);
     });
-
-    if (pieces.length) {
-      throw Error(
-        "Pieces found, but square orientation needs calibration. " +
-        "Cannot safely create FEN."
-      );
-    }
-
-    throw Error(
-      "Chess.com DOM does not expose readable square coordinates."
-    );
   }
 
-  function createFen(pieces) {
-    const board = Array.from(
-      { length: 8 },
-      () => Array(8).fill(null)
-    );
-
-    const map = {
-      wP:"P", wN:"N", wB:"B", wR:"R", wQ:"Q", wK:"K",
-      bP:"p", bN:"n", bB:"b", bR:"r", bQ:"q", bK:"k"
-    };
-
-    for (const item of pieces) {
-      const file = item.square.charCodeAt(0) - 97;
-      const rank = Number(item.square[1]) - 1;
-
-      if (board[rank][file] !== null) {
-        throw Error("Duplicate square detected.");
+  function renderBoard() {
+    const board = game.board(), host = $("board");
+    host.replaceChildren();
+    const files = "abcdefgh";
+    board.forEach((rank, r) => rank.forEach((piece, f) => {
+      const cell = document.createElement("div");
+      cell.style.cssText = "aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:clamp(22px,7vw,36px);position:relative;background:" + ((r+f)%2 ? "#769656" : "#eeeed2");
+      if (piece) {
+        const span = document.createElement("span");
+        span.textContent = glyph[(piece.color === "w" ? "w" : "b") + piece.type.toUpperCase()];
+        span.style.color = piece.color === "w" ? "#fff" : "#171717";
+        span.style.textShadow = piece.color === "w" ? "0 1px 2px #333" : "0 1px 2px #aaa";
+        cell.appendChild(span);
       }
-
-      board[rank][file] = map[item.piece];
-    }
-
-    const rows = [];
-
-    for (let rank = 7; rank >= 0; rank--) {
-      let row = "";
-      let empty = 0;
-
-      for (let file = 0; file < 8; file++) {
-        const piece = board[rank][file];
-
-        if (!piece) {
-          empty++;
-        } else {
-          if (empty) row += empty;
-          empty = 0;
-          row += piece;
-        }
+      if (f === 0) {
+        const label = document.createElement("small");
+        label.textContent = String(8-r);
+        label.style.cssText = "position:absolute;left:3px;top:2px;font-size:9px;color:#263326";
+        cell.appendChild(label);
       }
-
-      if (empty) row += empty;
-      rows.push(row);
-    }
-
-    const fen = rows.join("/") + " w - - 0 1";
-
-    if (!fen.includes("K") || !fen.includes("k")) {
-      throw Error("Both kings must be detected.");
-    }
-
-    return fen;
+      if (r === 7) {
+        const label = document.createElement("small");
+        label.textContent = files[f];
+        label.style.cssText = "position:absolute;right:3px;bottom:1px;font-size:9px;color:#263326";
+        cell.appendChild(label);
+      }
+      host.appendChild(cell);
+    }));
+    currentFen = game.fen();
+    $("meta").textContent = (game.turn() === "w" ? "White" : "Black") + " to move · " + game.history().length + " half-moves loaded · " + (game.in_check() ? "Check" : "Not in check");
   }
 
-  $("detect").onclick = () => {
-    try {
-      const data = detectBoard();
-      currentFen = createFen(data.pieces);
+  function loadFen() {
+    const candidate = new ChessCtor();
+    if (!candidate.load($("source").value.trim())) throw new Error("Invalid FEN. Check the six FEN fields.");
+    game = candidate;
+    renderBoard();
+    $("result").replaceChildren();
+    status("FEN position loaded.");
+  }
 
-      const white = data.pieces.filter(
-        p => p.piece[0] === "w"
-      ).length;
+  function loadPgn() {
+    const pgn = $("source").value.trim();
+    if (!pgn) throw new Error("Paste a PGN game first.");
+    const candidate = new ChessCtor();
+    if (!candidate.load_pgn(pgn)) throw new Error("PGN could not be parsed. Check its notation.");
+    game = candidate;
+    renderBoard();
+    $("result").replaceChildren();
+    status("PGN loaded · showing final position.");
+  }
 
-      const black = data.pieces.filter(
-        p => p.piece[0] === "b"
-      ).length;
+  function addLineCard(pv, index) {
+    const card = document.createElement("div");
+    card.style.cssText = "padding:10px;margin:8px 0;background:#1b2923;border-radius:8px";
+    const title = document.createElement("b");
+    title.textContent = "Variation " + (index + 1);
+    const score = document.createElement("div");
+    score.textContent = pv.mate !== undefined ? "Mate score: " + pv.mate : "Centipawn score: " + (Number(pv.cp || 0) / 100).toFixed(2);
+    const moves = document.createElement("div");
+    moves.textContent = "PV (UCI): " + (pv.moves || "Not supplied");
+    card.append(title, score, moves);
+    $("result").appendChild(card);
+  }
 
-      $("side").textContent =
-        "Pieces detected: " + data.pieces.length;
-
-      $("board").textContent =
-        "White: " + white + " | Black: " + black;
-
-      $("status").textContent =
-        "Position captured using " + data.method;
-
-      $("result").textContent = "FEN: " + currentFen;
-
-    } catch (error) {
-      currentFen = null;
-      $("status").textContent = error.message;
-      $("result").textContent =
-        "This board layout needs a compatible DOM reader.";
+  $("close").onclick = () => { root.remove(); style.remove(); };
+  $("fenTab").onclick = () => {
+    mode = "fen"; $("fenTab").classList.add("active"); $("pgnTab").classList.remove("active");
+    $("source").placeholder = "Paste FEN position here...";
+  };
+  $("pgnTab").onclick = () => {
+    mode = "pgn"; $("pgnTab").classList.add("active"); $("fenTab").classList.remove("active");
+    $("source").placeholder = "Paste a completed game's PGN here...";
+  };
+  $("load").onclick = () => {
+    try { mode === "fen" ? loadFen() : loadPgn(); }
+    catch (error) { status(error.message, true); }
+  };
+  $("start").onclick = () => {
+    game = new ChessCtor(); $("source").value = START_FEN; mode = "fen";
+    $("fenTab").classList.add("active"); $("pgnTab").classList.remove("active");
+    renderBoard(); $("result").replaceChildren(); status("Starting position loaded.");
+  };
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(currentFen); status("FEN copied."); }
+    catch (_) {
+      $("source").value = currentFen; mode = "fen";
+      $("fenTab").classList.add("active"); $("pgnTab").classList.remove("active");
+      status("FEN placed in the text field; copy it manually.");
     }
   };
-
   $("analyze").onclick = async () => {
-    if (!currentFen) {
-      $("status").textContent =
-        "Detect a supported position first.";
-      return;
-    }
-
-    $("status").textContent = "Analyzing...";
-    $("result").textContent = "";
-
+    if (!game) { status("Load a valid FEN or PGN first.", true); return; }
+    const button = $("analyze"); button.disabled = true; $("result").replaceChildren();
+    status("Querying Lichess Cloud Eval...");
     try {
-      const url = new URL(
-        "https://lichess.org/api/cloud-eval"
-      );
-
-      url.searchParams.set("fen", currentFen);
-      url.searchParams.set("multiPv", "3");
-
-      const response = await fetch(url);
-
-      if (response.status === 404) {
-        throw Error("Position not found in cloud database.");
-      }
-
-      if (!response.ok) {
-        throw Error("HTTP " + response.status);
-      }
-
+      const url = new URL("https://lichess.org/api/cloud-eval");
+      url.searchParams.set("fen", currentFen); url.searchParams.set("multiPv", "3");
+      const response = await fetch(url.toString());
+      if (response.status === 404) throw new Error("No cloud evaluation is stored for this position.");
+      if (!response.ok) throw new Error("Lichess returned HTTP " + response.status);
       const data = await response.json();
-
-      data.pvs.forEach((pv, i) => {
-        const card = document.createElement("div");
-
-        card.style.cssText =
-          "padding:10px;margin:8px 0;background:#1b2923;" +
-          "border-radius:8px;overflow-wrap:anywhere";
-
-        const heading = document.createElement("b");
-        heading.textContent = "Variation " + (i + 1);
-
-        const score = document.createElement("div");
-        score.textContent = pv.mate !== undefined
-          ? "Mate in " + Math.abs(pv.mate)
-          : "Evaluation: " + (pv.cp / 100).toFixed(2);
-
-        const moves = document.createElement("div");
-        moves.textContent = "Moves: " + pv.moves;
-
-        card.append(heading, score, moves);
-        $("result").appendChild(card);
-      });
-
-      $("status").textContent =
-        "Depth " + data.depth + " · Analysis complete";
-
+      if (!Array.isArray(data.pvs) || !data.pvs.length) throw new Error("No variations were returned.");
+      data.pvs.forEach(addLineCard);
+      status("Analysis found · depth " + data.depth + " · cloud data");
     } catch (error) {
-      $("status").textContent = error.message;
-    }
+      status(error.message + " You can still inspect or edit the loaded position.", true);
+    } finally { button.disabled = false; }
   };
+
+  $("source").value = START_FEN;
+  loadChessLibrary().then(() => {
+    game = new ChessCtor(); renderBoard(); status("Ready · paste FEN or switch to PGN.");
+  }).catch(error => status(error.message, true));
 })();
